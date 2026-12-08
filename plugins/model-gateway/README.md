@@ -104,6 +104,23 @@ The shim lists Anthropic models before Codex and Grok models. A normal Anthropic
 
 Behind a custom base URL, Claude Code shows the picker rows Anthropic's bootstrap sends (cached in `~/.claude.json`) in place of its own Fable row, and that server row can still be an older Fable labelled "Fable". The gateway can't change that row, so wiring adds an `ANTHROPIC_CUSTOM_MODEL_OPTION` "Fable" row set to the current Fable pin, and the shim relabels any older cached server row as "Fable 5.1 (previous)" and so on. Codex and Grok rows stay. `doctor` compares the Fable, Opus and Sonnet rows with Claude Code's own, and `ensure` runs that check once per Claude Code version.
 
+## Auto mode safety review
+
+Claude Code's auto mode gets a safety verdict for each tool call from Anthropic's API. Codex and Grok responses carry none, so without this review a single Codex or Grok tool call turns auto mode off for the rest of the session. Turn the review on in `~/.claude/model-gateway/safeguard-review.json`:
+
+```json
+{
+  "mode": "enforce",
+  "jev": { "keyCommand": ["doppler", "secrets", "get", "TYPESAFE_API_KEY", "--plain"], "threshold": 0.15 },
+  "reviewer": { "keyCommand": ["doppler", "secrets", "get", "ANTHROPIC_API_KEY", "--plain"], "model": "claude-opus-5-5", "effort": "low" }
+}
+```
+
+- `mode`: `enforce` writes verdicts, `shadow` only logs them, anything else turns the review off.
+- Each `keyCommand` is run once without a shell, and its output is the key.
+- Read-only tools pass, and a short hard-deny list is blocked, without a model call. Jev clears a call when every risk it scores is below `threshold`; the reviewer applies `review/policy.md` (or `.claude/gateway-review/policy.md` in the project) to the rest. A call nothing could clear is flagged, and Claude Code denies it with the reason.
+- Decisions are logged to `~/.claude/model-gateway/logs/safeguard-review.jsonl`.
+
 ## If something stops working
 
 Tell Claude what happened, for example:

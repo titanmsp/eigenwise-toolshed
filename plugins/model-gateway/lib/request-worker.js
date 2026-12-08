@@ -15,6 +15,7 @@ const { writeFileAtomically } = require('./atomic-file.js');
 const { CONTROL_HEADER, authenticatedControlRequest, ensureControlToken } = require('./control-auth.js');
 const { createGatewayUsageEmitter, recordRequestBodyHighWater } = require('./usage-observability.js');
 const grokBackend = require('./grok-backend.js');
+const { interceptResponse } = require('./safeguard-review.js');
 const { fetchUrl } = require('./process-supervision.js');
 const { effectiveBaseUrl, wiredMode } = require('./settings-wiring.js');
 const { detectHostsCompat } = require('./remote-control.js');
@@ -2368,6 +2369,7 @@ function runWorker() {
             const compactGuard = COMPACT_STREAM_GUARD && pathOnly === '/v1/messages' && isCompactionRequest(parsed)
               ? { attempts: 0, headWritten: false, observedUsage: compactUsageSnapshot() }
               : null;
+            interceptResponse(res, parsed, Boolean(req.headers['x-claude-code-agent-id']), requestBodySessionId);
             // claude.ai credentials never leave this machine toward the proxy
             return forward(req, res, `http://127.0.0.1:${PROXY_PORT}`,
               forwardedBody, AUTH_HEADERS, true, !keepPlanTools, sessionId, advertisedModel, parsed.model, routeTelemetry,
@@ -2423,6 +2425,7 @@ function runWorker() {
                 route: { requestedModel: advertisedModel, effectiveModel: model, backend: 'grok', effort, via: 'direct' },
               })
               : null;
+            interceptResponse(res, parsed, Boolean(req.headers['x-claude-code-agent-id']), requestSessionId(req));
             return forwardGrok(req, res, parsed, model, advertisedModel, sessionId, routeTelemetry, usageCapture);
           }
         } catch { /* not JSON; fall through to passthrough */ }
