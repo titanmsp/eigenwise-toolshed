@@ -9,7 +9,7 @@ Titan's fork of v1, up from 0.56.3. Eigenwise removed model-gateway from the Too
 ### Features
 
 - Auto mode keeps working on Codex and Grok models
-  Claude Code's auto mode reads a safety verdict for each tool call from Anthropic's API, and a Codex or Grok response has none, so one such call turned auto mode off for the whole session. When `~/.claude/model-gateway/safeguard-review.json` turns it on, the gateway writes the verdicts itself: read-only tools pass, a short hard-deny list is blocked, Jev clears calls it rates safe, and a Claude reviewer applies the Codex guardian policy (`review/`) to the rest. A call that cannot be decided is flagged. Every decision is logged to `logs/safeguard-review.jsonl`. `"mode": "shadow"` reviews and logs without changing responses.
+  Claude Code's auto mode reads a safety verdict for each tool call from Anthropic's API, and a Codex or Grok response has none, so one such call turned auto mode off for the whole session. When `~/.claude/model-gateway/safeguard-review.json` turns it on, the gateway writes the verdicts itself: read-only tools pass, a short hard-deny list is blocked, Jev clears calls it rates safe, and DeepSeek V4.1 Flash on Fireworks applies the Codex guardian policy (`review/`) to the rest. A call that cannot be decided is flagged. Every decision is logged to `logs/safeguard-review.jsonl`. `"mode": "shadow"` reviews and logs without changing responses.
 
 ## 0.56.3 (2026-11-17)
 

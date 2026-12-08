@@ -71,7 +71,7 @@ test('enforce mode passes read-only tools, blocks hard-deny commands, and flags 
   assert.equal(res.written.at(-1), frame({ type: 'message_stop' }));
 
   const logged = fs.readFileSync(DECISION_LOG_PATH, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  assert.deepEqual(logged.slice(-3).map((entry) => entry.tier), ['read_only', 'hard_deny', 'jev']);
+  assert.deepEqual(logged.slice(-3).map((entry) => entry.tier), ['unreviewed', 'hard_deny', 'jev']);
 });
 
 test('a turn with no tool calls still reports an empty verdict set', async () => {

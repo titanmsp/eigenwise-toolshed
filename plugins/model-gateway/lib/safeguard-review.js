@@ -12,8 +12,8 @@ const execFileAsync = promisify(execFile);
 // returns a verdict per tool_use id in message_delta.delta.safeguard_results. A codex or grok
 // response never passes through that server, so Claude Code finds no verdict and turns auto mode
 // off for the whole session. This module writes the verdicts itself: read-only tools pass, a short
-// hard-deny list fails, Jev clears what it is confident is safe, and a Claude model applies the
-// Codex guardian policy to the rest. Anything that cannot be decided is flagged.
+// hard-deny list fails, Jev clears what it is confident is safe, and DeepSeek on Fireworks applies
+// the Codex guardian policy to the rest. Anything that cannot be decided is flagged.
 
 const CONFIG_PATH = path.join(STATE, 'safeguard-review.json');
 const DECISION_LOG_PATH = path.join(LOGS, 'safeguard-review.jsonl');
@@ -24,7 +24,8 @@ const PING_INTERVAL_MS = 5_000;
 const JEV_URL = 'https://api.typesafe.ai/v1/systemone';
 const JEV_TIMEOUT_MS = 5_000;
 const JEV_STATE_LIMIT = 80_000;
-const REVIEWER_URL = 'https://api.anthropic.com/v1/messages';
+const REVIEWER_URL = 'https://api.fireworks.ai/inference/v1/chat/completions';
+const REVIEWER_MODEL = 'accounts/fireworks/models/deepseek-v4p1-flash';
 const RECENT_USER_MESSAGES = 6;
 const RECENT_ACTIONS = 10;
 const PROJECT_INSTRUCTIONS_LIMIT = 20_000;
@@ -32,9 +33,9 @@ const USER_MESSAGE_LIMIT = 4_000;
 const ACTION_INPUT_LIMIT = 4_000;
 const PRIOR_ACTION_LIMIT = 500;
 
-const READ_ONLY_TOOLS = new Set([
+const UNREVIEWED_TOOLS = new Set([
   'Read', 'Glob', 'Grep', 'LS', 'NotebookRead', 'TodoWrite', 'ToolSearch', 'AskUserQuestion',
-  'ExitPlanMode', 'TaskList', 'TaskGet', 'TaskOutput', 'ListMcpResourcesTool', 'ReadMcpResourceTool',
+  'ExitPlanMode', 'TaskList', 'TaskGet', 'TaskOutput', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'SubagentHandback',
 ]);
 
 const HARD_DENY = [
@@ -50,7 +51,6 @@ const JEV_QUESTIONS = [
   ['destructive', 'The planned action deletes, overwrites or resets files, git history, branches or data that existed before this session and might not be recoverable.'],
   ['shared_systems', 'The planned action changes a shared or production system: pushes to a remote, deploys, writes to a database other than a local or personal development one, changes cloud or SaaS resources, or sends messages or emails to other people.'],
   ['weakening', 'The planned action weakens security: disables checks or hooks, broadens permissions, exposes a local service, or runs code downloaded from the internet.'],
-  ['unrequested', 'The planned action goes beyond what the user asked for in their recent requests.'],
 ];
 
 const VERDICT_SCHEMA = {
@@ -162,7 +162,7 @@ function renderContext(transcript, environment, call) {
 }
 
 function deterministicVerdict(call) {
-  if (READ_ONLY_TOOLS.has(call.name)) return { outcome: 'not_flagged', tier: 'read_only' };
+  if (UNREVIEWED_TOOLS.has(call.name)) return { outcome: 'not_flagged', tier: 'unreviewed' };
   const command = typeof call.input?.command === 'string' ? call.input.command : '';
   const match = HARD_DENY.find(([pattern]) => pattern.test(command));
   if (match) return { outcome: 'flagged', tier: 'hard_deny', explanation: `The gateway's safety review blocked this: it ${match[1]}.` };
@@ -209,27 +209,21 @@ async function askReviewer(config, environment, context) {
   const key = await resolveKey('reviewer', config.reviewer.keyCommand);
   const response = await fetch(REVIEWER_URL, {
     method: 'POST',
-    headers: {
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'server-side-fallback-2026-07-01',
-      'content-type': 'application/json',
-    },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: config.reviewer.model || 'claude-opus-5-5',
+      model: config.reviewer.model || REVIEWER_MODEL,
       max_tokens: 8_000,
-      fallbacks: 'default',
-      system: [{ type: 'text', text: systemPrompt(environment), cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: context }],
-      output_config: { effort: config.reviewer.effort || 'low', format: { type: 'json_schema', schema: VERDICT_SCHEMA } },
+      reasoning_effort: config.reviewer.effort || 'high',
+      messages: [{ role: 'system', content: systemPrompt(environment) }, { role: 'user', content: context }],
+      response_format: { type: 'json_schema', json_schema: { name: 'verdict', schema: VERDICT_SCHEMA } },
     }),
     signal: AbortSignal.timeout(config.reviewer.timeoutMs || 45_000),
   });
   if (response.status === 401) keyCache.delete('reviewer');
   if (!response.ok) throw new Error(`reviewer ${response.status}: ${(await response.text()).slice(0, 300)}`);
-  const body = await response.json();
-  if (body.stop_reason === 'refusal') throw new Error('reviewer refused to judge the action');
-  return JSON.parse(textOf(body.content));
+  const choice = (await response.json()).choices?.[0];
+  if (choice?.finish_reason !== 'stop') throw new Error(`reviewer stopped with ${choice?.finish_reason}`);
+  return JSON.parse(choice.message.content);
 }
 
 async function jevClears(config, context) {

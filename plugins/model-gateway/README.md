@@ -112,13 +112,13 @@ Claude Code's auto mode gets a safety verdict for each tool call from Anthropic'
 {
   "mode": "enforce",
   "jev": { "keyCommand": ["doppler", "secrets", "get", "TYPESAFE_API_KEY", "--plain"], "threshold": 0.15 },
-  "reviewer": { "keyCommand": ["doppler", "secrets", "get", "ANTHROPIC_API_KEY", "--plain"], "model": "claude-opus-5-5", "effort": "low" }
+  "reviewer": { "keyCommand": ["doppler", "secrets", "get", "FIREWORKS_API_KEY", "--plain"] }
 }
 ```
 
 - `mode`: `enforce` writes verdicts, `shadow` only logs them, anything else turns the review off.
 - Each `keyCommand` is run once without a shell, and its output is the key.
-- Read-only tools pass, and a short hard-deny list is blocked, without a model call. Jev clears a call when every risk it scores is below `threshold`; the reviewer applies `review/policy.md` (or `.claude/gateway-review/policy.md` in the project) to the rest. A call nothing could clear is flagged, and Claude Code denies it with the reason.
+- Read-only and internal tools pass, and a short hard-deny list is blocked, without a model call. Jev clears a call when every risk it scores is below `threshold`; the reviewer (DeepSeek V4.1 Flash on Fireworks unless `reviewer.model` names another Fireworks model) applies `review/policy.md` (or `.claude/gateway-review/policy.md` in the project) to the rest. A call nothing could clear is flagged, and Claude Code denies it with the reason.
 - Decisions are logged to `~/.claude/model-gateway/logs/safeguard-review.jsonl`.
 
 ## If something stops working
